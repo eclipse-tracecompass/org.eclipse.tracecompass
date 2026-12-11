@@ -186,6 +186,11 @@ public class TmfUml2SDSyncLoader extends TmfComponent implements IUml2SDLoader, 
      */
     protected List<GraphNode> fFindResults = new ArrayList<>();
     /**
+     * Counter for the find job, incremented each time ongoing requests
+     * are cancelled. Used to discard results of a cancelled find job.
+     */
+    private int fFindCounter = 0;
+    /**
      * The current find criteria reference
      */
     protected Criteria fFindCriteria = null;
@@ -833,6 +838,9 @@ public class TmfUml2SDSyncLoader extends TmfComponent implements IUml2SDLoader, 
         fLock.lock();
         ITmfEventRequest pageRequest = null;
         try {
+            // Discard any pending result of a search job
+            fFindCounter++;
+
             // Cancel the search thread
             if (fFindJob != null) {
                 fFindJob.cancel();
@@ -1251,6 +1259,11 @@ public class TmfUml2SDSyncLoader extends TmfComponent implements IUml2SDLoader, 
         protected final SearchEventRequest fSearchRequest;
 
         /**
+         * The find counter at the time the job was created.
+         */
+        private final int fCurrentCounter;
+
+        /**
          * Constructor
          *
          * @param findCriteria
@@ -1262,6 +1275,58 @@ public class TmfUml2SDSyncLoader extends TmfComponent implements IUml2SDLoader, 
             super(Messages.TmfUml2SDSyncLoader_SearchJobDescrition);
             fSearchRequest = new SearchEventRequest(window, ITmfEventRequest.ALL_DATA,
                     ITmfEventRequest.ExecutionType.FOREGROUND, findCriteria);
+            fLock.lock();
+            try {
+                fCurrentCounter = fFindCounter;
+            } finally {
+                fLock.unlock();
+            }
+        }
+
+        /**
+         * @return true if the search was cancelled since this job was created
+         */
+        private boolean isObsolete() {
+            fLock.lock();
+            try {
+                return fCurrentCounter != fFindCounter;
+            } finally {
+                fLock.unlock();
+            }
+        }
+
+        /**
+         * Moves to the found message, unless nothing was found or the search
+         * was cancelled in the meantime.
+         *
+         * @return true if a message was found and the move was scheduled
+         */
+        private boolean applySearchResult() {
+            fLock.lock();
+            try {
+                ITmfTimestamp foundTime = fSearchRequest.getFoundTime();
+                if (isObsolete() || !fSearchRequest.isFound() || foundTime == null) {
+                    return false;
+                }
+                fCurrentTime = foundTime;
+                /*
+                 * Avoid double-selection. Selection will be done when calling
+                 * find(criteria) after moving to relevant page
+                 */
+                fIsSelect = false;
+            } finally {
+                fLock.unlock();
+            }
+
+            if (!fView.getSDWidget().isDisposed()) {
+                fView.getSDWidget().getDisplay().asyncExec(() -> {
+                    // The search may have been cancelled before this runs
+                    if (!isObsolete()) {
+                        moveToMessage();
+                    }
+                });
+            }
+            return true;
         }
 
         @Override
@@ -1278,19 +1343,8 @@ public class TmfUml2SDSyncLoader extends TmfComponent implements IUml2SDLoader, 
             }
 
             IStatus status = Status.OK_STATUS;
-            if (fSearchRequest.isFound() && (fSearchRequest.getFoundTime() != null)) {
-                fCurrentTime = fSearchRequest.getFoundTime();
-
-                /*
-                 * Avoid double-selection. Selection will be done when calling
-                 * find(criteria) after moving to relevant page
-                 */
-                fIsSelect = false;
-                if (!fView.getSDWidget().isDisposed()) {
-                    fView.getSDWidget().getDisplay().asyncExec(() -> moveToMessage());
-                }
-            } else {
-                if (monitor.isCanceled()) {
+            if (!applySearchResult()) {
+                if (monitor.isCanceled() || isObsolete()) {
                     status = Status.CANCEL_STATUS;
                 } else {
                     // String was not found
