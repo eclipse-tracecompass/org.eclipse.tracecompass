@@ -21,6 +21,13 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import org.eclipse.core.runtime.jobs.IJobChangeEvent;
+import org.eclipse.core.runtime.jobs.IJobChangeListener;
+import org.eclipse.core.runtime.jobs.Job;
+import org.eclipse.core.runtime.jobs.JobChangeAdapter;
 
 import org.eclipse.tracecompass.tmf.ui.tests.shared.WaitUtils;
 import org.eclipse.tracecompass.tmf.ui.views.uml2sd.core.GraphNode;
@@ -330,7 +337,7 @@ public class TmfUml2SDSyncLoaderFindTest {
      * Expected result: Cancelled find
      */
     @Test
-    public void verifyCancelSearch() {
+    public void verifyCancelSearch() throws InterruptedException {
 
         fFacility.firstPage();
 
@@ -338,9 +345,31 @@ public class TmfUml2SDSyncLoaderFindTest {
         criteria.setLifeLineSelected(true);
         criteria.setExpression(IUml2SDTestConstants.SECOND_PLAYER_NAME);
 
-        fFacility.getLoader().find(criteria);
-        fFacility.delay(200); // to make sure job was started
+        /*
+         * Wait for the search job to be done without processing UI events, so
+         * that moving to the page of the found item is still pending when the
+         * search gets cancelled.
+         */
+        CountDownLatch searchDone = new CountDownLatch(1);
+        IJobChangeListener listener = new JobChangeAdapter() {
+            @Override
+            public void done(IJobChangeEvent event) {
+                if (event.getJob().getClass().getName().endsWith("$SearchJob")) {
+                    searchDone.countDown();
+                }
+            }
+        };
+        Job.getJobManager().addJobChangeListener(listener);
+        try {
+            fFacility.getLoader().find(criteria);
+            assertTrue("search job not done", searchDone.await(60, TimeUnit.SECONDS));
+        } finally {
+            Job.getJobManager().removeJobChangeListener(listener);
+        }
         fFacility.getLoader().cancel();
+
+        // Process the pending UI events
+        fFacility.delay(IUml2SDTestConstants.GUI_REFESH_DELAY);
 
         assertEquals("find", 0, fFacility.getLoader().currentPage()); // we are still at the first page
 
