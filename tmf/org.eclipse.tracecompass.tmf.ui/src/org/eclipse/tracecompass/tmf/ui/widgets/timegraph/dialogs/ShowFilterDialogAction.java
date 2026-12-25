@@ -69,7 +69,33 @@ public class ShowFilterDialogAction extends Action {
             if (fFiltered == null) {
                 return true;
             }
+            if (fFilterDialog.isEmptyElement(element)) {
+                return isSeparatorVisible(element);
+            }
             return !fFiltered.contains(element);
+        }
+
+        private boolean isSeparatorVisible(Object element) {
+            if (!(element instanceof ITimeGraphEntry)) {
+                return true;
+            }
+            ITimeGraphEntry entry = (ITimeGraphEntry) element;
+            ITimeGraphEntry parent = entry.getParent();
+            if (parent == null) {
+                return true;
+            }
+            List<? extends ITimeGraphEntry> siblings = parent.getChildren();
+            int index = siblings.indexOf(entry);
+            for (int i = index - 1; i >= 0; i--) {
+                ITimeGraphEntry sibling = siblings.get(i);
+                if (fFilterDialog.isEmptyElement(sibling)) {
+                    break;
+                }
+                if (!fFiltered.contains(sibling)) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -92,6 +118,12 @@ public class ShowFilterDialogAction extends Action {
         ITimeGraphEntry[] topInput = fTimeGraphViewer.getTimeGraphContentProvider().getElements(fTimeGraphViewer.getInput());
         if (topInput != null) {
             List<? extends ITimeGraphEntry> allElements = listAllInputs(Arrays.asList(topInput));
+            List<ITimeGraphEntry> filterableElements = new ArrayList<>();
+            for (ITimeGraphEntry element : allElements) {
+                if (!fFilterDialog.isEmptyElement(element)) {
+                    filterableElements.add(element);
+                }
+            }
             fFilterDialog.setInput(fTimeGraphViewer.getInput());
             fFilterDialog.setTitle(Messages.TmfTimeFilterDialog_WINDOW_TITLE);
             fFilterDialog.setMessage(Messages.TmfTimeFilterDialog_MESSAGE);
@@ -111,9 +143,9 @@ public class ShowFilterDialogAction extends Action {
             }
             fFilterDialog.open();
             if (fFilterDialog.getResult() != null) {
-                if (fFilterDialog.getResult().length != allElements.size()) {
-                    List<? extends ITimeGraphEntry> filteredElements = new ArrayList<>(allElements);
-                    filteredElements.removeAll(Arrays.asList(fFilterDialog.getResult()));
+                List<ITimeGraphEntry> filteredElements = new ArrayList<>(filterableElements);
+                filteredElements.removeAll(Arrays.asList(fFilterDialog.getResult()));
+                if (!filteredElements.isEmpty()) {
                     if (rawViewerFilter == null) {
                         rawViewerFilter = new RawViewerFilter(filteredElements);
                         addFilter(rawViewerFilter);

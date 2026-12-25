@@ -33,6 +33,8 @@ import org.eclipse.jface.viewers.CheckStateChangedEvent;
 import org.eclipse.jface.viewers.CheckboxTreeViewer;
 import org.eclipse.jface.viewers.IBaseLabelProvider;
 import org.eclipse.jface.viewers.ICheckStateListener;
+import org.eclipse.jface.viewers.ILabelProvider;
+import org.eclipse.jface.viewers.ITableLabelProvider;
 import org.eclipse.jface.viewers.ITreeContentProvider;
 import org.eclipse.jface.viewers.TreeSelection;
 import org.eclipse.jface.viewers.ViewerComparator;
@@ -222,6 +224,36 @@ public class TimeGraphFilterDialog extends SelectionStatusDialog {
     }
 
     /**
+     * Returns whether an element has no visible text in any filter column.
+     * An element is considered empty only when all filter columns are empty.
+     * Such elements are separators and are not selectable filter entries.
+     *
+     * @param element
+     *            the element to check
+     * @return whether the element is empty in the filter table
+     */
+    boolean isEmptyElement(Object element) {
+        if (!(element instanceof ITimeGraphEntry) || ((ITimeGraphEntry) element).hasTimeEvents()) {
+            return false;
+        }
+        if (fLabelProvider instanceof ITableLabelProvider) {
+            ITableLabelProvider provider = (ITableLabelProvider) fLabelProvider;
+            for (int i = 0; i < fColumnNames.length; i++) {
+                String text = provider.getColumnText(element, i);
+                if (text != null && !text.isEmpty()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (fLabelProvider instanceof ILabelProvider) {
+            String text = ((ILabelProvider) fLabelProvider).getText(element);
+            return text == null || text.isEmpty();
+        }
+        return false;
+    }
+
+    /**
      * @param labelProvider
      *            The label provider for the table
      */
@@ -352,6 +384,12 @@ public class TimeGraphFilterDialog extends SelectionStatusDialog {
         fTree.getViewer().setLabelProvider(fLabelProvider);
         fTree.addCheckStateListener(new CheckStateListener());
         fTree.getViewer().setComparator(fComparator);
+        fTree.getViewer().addFilter(new ViewerFilter() {
+            @Override
+            public boolean select(org.eclipse.jface.viewers.Viewer viewer, Object parentElement, Object element) {
+                return !isEmptyElement(element);
+            }
+        });
         if (fFilters != null) {
             for (int i = 0; i != fFilters.size(); i++) {
                 fTree.getViewer().addFilter(fFilters.get(i));

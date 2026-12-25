@@ -516,7 +516,7 @@ public class ResourcesViewTest extends KernelTimeGraphViewTestBase {
         fBot.waitUntil(ConditionHelpers.treeItemCount(treeItem, 2));
         // clear filter text
         bot.text().setText(LttngTraceGenerator.getName());
-        fBot.waitUntil(ConditionHelpers.treeItemCount(treeItem, 75));
+        fBot.waitUntil(ConditionHelpers.treeItemCount(treeItem, 50));
         // get how many items there are
         int checked = SWTBotUtils.getTreeCheckedItemCount(treeBot);
         assertEquals("default", 76, checked);
